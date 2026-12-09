@@ -160,7 +160,10 @@ namespace Hevul.MediaCompressor
 
                 // Compress texture bytes
                 byte[] compressedBytes = loaded.EncodeToJPG(Mathf.Clamp(quality, 10, 100));
-                UnityEngine.Object.Destroy(loaded);
+                if (Application.isPlaying)
+                    UnityEngine.Object.Destroy(loaded);
+                else
+                    UnityEngine.Object.DestroyImmediate(loaded);
                 loaded = null;
 
                 string outFileName = $"IMG_comp_{DateTime.Now.Ticks}.jpg";
@@ -199,7 +202,13 @@ namespace Hevul.MediaCompressor
             }
             catch (Exception ex)
             {
-                if (loaded != null) UnityEngine.Object.Destroy(loaded);
+                if (loaded != null)
+                {
+                    if (Application.isPlaying)
+                        UnityEngine.Object.Destroy(loaded);
+                    else
+                        UnityEngine.Object.DestroyImmediate(loaded);
+                }
                 return new CompressionResult
                 {
                     Success = false,

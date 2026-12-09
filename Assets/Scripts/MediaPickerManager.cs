@@ -18,12 +18,19 @@ public class MediaPickerManager : MonoBehaviour
 
     [Header("UI Preview Elements")]
     [SerializeField] private RawImage previewImage;
+    [SerializeField] private AspectRatioFitter previewAspectFitter;
+    [SerializeField] private GameObject previewPlaceholder;
+    [SerializeField] private GameObject previewBadge;
+    [SerializeField] private Text previewBadgeText;
+    [SerializeField] private Image previewBadgeBackground;
     [SerializeField] private VideoPlayer videoPlayer;
 
     [Header("UI Status & Info Elements")]
     [SerializeField] private Text statusText;
     [SerializeField] private Text originalSizeText;
     [SerializeField] private Text compressedSizeText;
+    [SerializeField] private Image progressBarFill;
+    [SerializeField] private Text progressText;
     [SerializeField] private Button togglePreviewButton;
 
     [Header("Compression Options")]
@@ -59,6 +66,16 @@ public class MediaPickerManager : MonoBehaviour
             previewImage.gameObject.SetActive(false);
         }
 
+        if (previewPlaceholder != null)
+        {
+            previewPlaceholder.SetActive(true);
+        }
+
+        if (previewBadge != null)
+        {
+            previewBadge.SetActive(false);
+        }
+
         if (togglePreviewButton != null)
         {
             togglePreviewButton.onClick.AddListener(OnTogglePreviewClicked);
@@ -68,9 +85,10 @@ public class MediaPickerManager : MonoBehaviour
 
     private void ResetDisplays()
     {
-        if (originalSizeText != null) originalSizeText.text = "Original Size: --";
-        if (compressedSizeText != null) compressedSizeText.text = "Compressed Size: --";
+        if (originalSizeText != null) originalSizeText.text = "--";
+        if (compressedSizeText != null) compressedSizeText.text = "--";
         if (togglePreviewButton != null) togglePreviewButton.gameObject.SetActive(false);
+        UpdateProgressUI(0f, "Idle");
     }
 
     private void OnDestroy()
@@ -203,9 +221,10 @@ public class MediaPickerManager : MonoBehaviour
         string origSizeStr = FormatBytes(originalSizeBytes);
         UpdateStatus($"Loaded {sourceLabel}: {Path.GetFileName(path)} ({origSizeStr})");
 
-        if (originalSizeText != null) originalSizeText.text = $"Original: {origSizeStr} ({type})";
-        if (compressedSizeText != null) compressedSizeText.text = "Compressed: Compressing now...";
+        if (originalSizeText != null) originalSizeText.text = $"{origSizeStr} ({type})";
+        if (compressedSizeText != null) compressedSizeText.text = "Compressing...";
         if (togglePreviewButton != null) togglePreviewButton.gameObject.SetActive(false);
+        UpdateProgressUI(0.05f, "Starting...");
 
         if (type == MediaType.Image)
         {
@@ -247,6 +266,7 @@ public class MediaPickerManager : MonoBehaviour
     private async Task CompressImageAsync(string sourcePath)
     {
         UpdateStatus("Compressing image...");
+        UpdateProgressUI(0.35f, "Encoding JPEG...");
 
         // Calling standalone package static method
         CompressionResult result = await MediaCompressor.CompressImageAsync(
@@ -263,17 +283,20 @@ public class MediaPickerManager : MonoBehaviour
             string origStr = FormatBytes(originalSizeBytes);
             string compStr = FormatBytes(compressedSizeBytes);
 
-            UpdateStatus($"✅ Image Compressed! Saved {result.SavedPercentage:F1}%");
+            UpdateProgressUI(1f, "100%");
+            UpdateStatus($"Image Compressed - Saved {result.SavedPercentage:F1}%");
 
-            if (originalSizeText != null) originalSizeText.text = $"Original: {origStr}";
-            if (compressedSizeText != null) compressedSizeText.text = $"Compressed: {compStr} (-{result.SavedPercentage:F1}%)";
+            if (originalSizeText != null) originalSizeText.text = origStr;
+            if (compressedSizeText != null) compressedSizeText.text = $"{compStr} (-{result.SavedPercentage:F1}%)";
 
             isShowingCompressedPreview = true;
             DisplayImage(compressedFilePath);
+            UpdatePreviewBadge();
             UpdateToggleButton();
         }
         else
         {
+            UpdateProgressUI(0f, "Failed");
             Debug.LogError("[MediaPickerManager] " + result.ErrorMessage);
             UpdateStatus("Image compression failed: " + result.ErrorMessage);
         }
@@ -281,7 +304,8 @@ public class MediaPickerManager : MonoBehaviour
 
     private async Task CompressVideoAsync(string sourcePath)
     {
-        UpdateStatus("Compressing video via hardware...");
+        UpdateStatus("Compressing video via hardware MediaCodec...");
+        UpdateProgressUI(0.05f, "0%");
 
         // Calling standalone package static method
         CompressionResult result = await MediaCompressor.CompressVideoAsync(
@@ -289,6 +313,7 @@ public class MediaPickerManager : MonoBehaviour
             saveToGallery: saveCompressedToGallery,
             onProgress: (progress) =>
             {
+                UpdateProgressUI(progress, $"{(progress * 100f):F0}%");
                 UpdateStatus($"Compressing video: {(progress * 100f):F0}%");
             }
         );
@@ -302,17 +327,20 @@ public class MediaPickerManager : MonoBehaviour
             string origStr = FormatBytes(originalSizeBytes);
             string compStr = FormatBytes(compressedSizeBytes);
 
-            UpdateStatus($"✅ Video Compressed! Saved {result.SavedPercentage:F1}%");
+            UpdateProgressUI(1f, "100%");
+            UpdateStatus($"Video Compressed - Saved {result.SavedPercentage:F1}%");
 
-            if (originalSizeText != null) originalSizeText.text = $"Original: {origStr}";
-            if (compressedSizeText != null) compressedSizeText.text = $"Compressed: {compStr} (-{result.SavedPercentage:F1}%)";
+            if (originalSizeText != null) originalSizeText.text = origStr;
+            if (compressedSizeText != null) compressedSizeText.text = $"{compStr} (-{result.SavedPercentage:F1}%)";
 
             isShowingCompressedPreview = true;
             PlayVideo(compressedFilePath);
+            UpdatePreviewBadge();
             UpdateToggleButton();
         }
         else
         {
+            UpdateProgressUI(0f, "Failed");
             Debug.LogError("[MediaPickerManager] " + result.ErrorMessage);
             UpdateStatus("Video compression failed: " + result.ErrorMessage);
         }
@@ -352,6 +380,7 @@ public class MediaPickerManager : MonoBehaviour
         }
 
         UpdateToggleButton();
+        UpdatePreviewBadge();
     }
 
     private void UpdateToggleButton()
@@ -363,8 +392,42 @@ public class MediaPickerManager : MonoBehaviour
         if (btnText != null)
         {
             btnText.text = isShowingCompressedPreview
-                ? "👀 Switch to Original"
-                : "⚡ Switch to Compressed";
+                ? "Switch to Original Preview"
+                : "Switch to Compressed Preview";
+        }
+    }
+
+    private void UpdatePreviewBadge()
+    {
+        if (previewBadge == null) return;
+
+        bool hasCompressed = !string.IsNullOrEmpty(compressedFilePath);
+        previewBadge.SetActive(hasCompressed);
+        if (!hasCompressed) return;
+
+        if (previewBadgeText != null)
+        {
+            previewBadgeText.text = isShowingCompressedPreview ? "COMPRESSED" : "ORIGINAL";
+        }
+
+        if (previewBadgeBackground != null)
+        {
+            previewBadgeBackground.color = isShowingCompressedPreview
+                ? new Color(0.06f, 0.72f, 0.51f, 0.92f) // Emerald
+                : new Color(0.96f, 0.62f, 0.04f, 0.92f); // Amber
+        }
+    }
+
+    private void UpdateProgressUI(float normalizedProgress, string label)
+    {
+        if (progressBarFill != null)
+        {
+            progressBarFill.fillAmount = Mathf.Clamp01(normalizedProgress);
+        }
+
+        if (progressText != null)
+        {
+            progressText.text = label;
         }
     }
 
@@ -385,6 +448,11 @@ public class MediaPickerManager : MonoBehaviour
         {
             previewImage.texture = currentLoadedTexture;
             previewImage.gameObject.SetActive(true);
+            if (previewPlaceholder != null) previewPlaceholder.SetActive(false);
+            if (previewAspectFitter != null && currentLoadedTexture.height > 0)
+            {
+                previewAspectFitter.aspectRatio = (float)currentLoadedTexture.width / currentLoadedTexture.height;
+            }
         }
     }
 
@@ -401,6 +469,11 @@ public class MediaPickerManager : MonoBehaviour
         {
             previewImage.texture = videoRenderTexture;
             previewImage.gameObject.SetActive(true);
+            if (previewPlaceholder != null) previewPlaceholder.SetActive(false);
+            if (previewAspectFitter != null)
+            {
+                previewAspectFitter.aspectRatio = 9f / 16f;
+            }
         }
 
         videoPlayer.url = path;
